@@ -18,6 +18,7 @@ const hoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.
 const dec = s => { s = String(s ?? '').trim(); if (!s) return 0;
   if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
   return parseFloat(s) || 0; };
+const masDias = (f, n) => { const [y, m, d] = f.split('-').map(Number); const x = new Date(y, m - 1, d + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
 const toast = (t, ms = 2600) => { const e = $('#toast'); e.textContent = t; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => e.hidden = true, ms); };
 
 // ---------- cifrado ----------
@@ -52,7 +53,9 @@ async function gh(path, opt = {}) {
 }
 async function leerDatos() {
   const r = await gh(`/repos/${CFG.owner}/${CFG.repoDatos}/contents/${CFG.archivo}?t=${Date.now()}`);
-  SHA = r.sha; return JSON.parse(b64utf8(r.content));
+  SHA = r.sha; const d = JSON.parse(b64utf8(r.content));
+  if (!d.pagos) { d.pagos = []; d.pedidos.forEach(p => { if (+p.cobrado) d.pagos.push({ id: sigId(d, 'pagos'), pedido_id: p.id, fecha: p.fecha, monto: +p.cobrado, nota: 'Cobrado antes' }); }); }
+  return d;
 }
 let cola = Promise.resolve();
 function guardar(mensaje, cambio) {
@@ -76,7 +79,7 @@ function guardar(mensaje, cambio) {
   });
   return cola;
 }
-function estado(s) { const e = $('.estado'); if (!e) return; e.className = 'estado ' + s; e.textContent = { guardando: 'Guardando…', ok: 'Guardado', error: 'Sin guardar' }[s] || ''; }
+function estado(s) { document.querySelectorAll('.estado').forEach(e => { e.className = 'estado ' + s; e.textContent = { guardando: 'Guardando…', ok: 'Guardado', error: 'Sin guardar' }[s] || ''; }); }
 
 // ---------- reglas del negocio ----------
 const ESTADOS = { presupuesto: 'Presupuesto', confirmado: 'Confirmado', en_produccion: 'En producción', listo: 'Listo', entregado: 'Entregado', cancelado: 'Cancelado' };
@@ -112,6 +115,8 @@ function costo(d, pid) {
 const ganancia = (precio, c) => c > 0 ? (precio - c) / c * 100 : null;
 const precioEscala = (p, n) => n >= 3 ? p.precio_3 : n == 2 ? p.precio_2 : p.precio_1;
 const items = (d, pid) => d.items.filter(i => i.pedido_id == pid);
+const pagos = (d, pid) => (d.pagos || []).filter(x => x.pedido_id == pid).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id - b.id);
+const cobrado = (d, pid) => pagos(d, pid).reduce((s, x) => s + x.monto, 0);
 function totales(d, pid) { const it = items(d, pid); return { venta: it.reduce((s, i) => s + i.cantidad * i.precio_unitario, 0), costo: it.reduce((s, i) => s + i.cantidad * i.costo_unitario, 0), u: it.reduce((s, i) => s + +i.cantidad, 0) }; }
 function necesita(d, pid) {
   const m = {}; items(d, pid).forEach(it => d.recetas.filter(r => r.producto_id == it.producto_id).forEach(r => m[r.insumo_id] = (m[r.insumo_id] || 0) + r.cantidad * it.cantidad));
@@ -134,6 +139,12 @@ const ICON = {
   pedidos: '<path d="M4 7l8-4 8 4v10l-8 4-8-4z"/><path d="M4 7l8 4 8-4M12 11v10"/>',
   compras: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
   stock: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  insumos: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  clientes: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
+  proveedores: '<path d="M2 7h12v10H2zM14 10h4l4 4v3h-8z"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>',
+  ajustes: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
+  recargar: '<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/>',
+  salir: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
   costos: '<circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2M12 16v2"/>',
 };
 const MENU = [['inicio', 'Inicio'], ['pedidos', 'Pedidos'], ['compras', 'Compras'], ['stock', 'Stock'], ['costos', 'Costos'], ['insumos', 'Insumos'], ['clientes', 'Clientes'], ['proveedores', 'Proveedores']];
@@ -142,18 +153,23 @@ const tok = (a, extra = '') => `data-accion="${a}" ${extra}`;
 
 function marco(actual, cuerpo) {
   const base = ruta()[0];
-  return `<header class="top"><a href="#inicio" class="marca">mimo <b>·</b> gestión</a>
-    <nav class="nav-esc">${MENU.map(([k, n]) => `<a href="#${k}" class="${k === base ? 'activo' : ''}">${n}</a>`).join('')}</nav>
-    <div class="top-der"><span class="estado"></span><details class="menu"><summary aria-label="Menú">☰</summary><div>
-      ${MENU.map(([k, n]) => `<a href="#${k}">${n}</a>`).join('')}<a href="#ajustes">Ajustes y respaldo</a><button data-click="recargar">Recargar datos</button><button data-click="salir">Salir</button></div></details></div></header>
-    <main>${cuerpo}</main>
-    <nav class="nav-cel">${MENU.slice(0, 5).map(([k, n]) => `<a href="#${k}" class="${k === base ? 'activo' : ''}"><svg viewBox="0 0 24 24">${ICON[k]}</svg>${n}</a>`).join('')}</nav>`;
+  const it = (k, n, attr = `href="#${k}"`, tag = 'a') => `<${tag} ${attr} class="${k === base ? 'activo' : ''}" title="${n}"><svg viewBox="0 0 24 24">${ICON[k]}</svg><span>${n}</span></${tag}>`;
+  return `<aside class="lateral">
+    <div class="lat-cab"><a href="#inicio" class="marca"><span class="m-larga">Mimo <b>·</b> Gestión</span><span class="m-corta">M</span></a>
+      <button class="plegar" data-click="plegar" aria-label="Achicar o expandir menú"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button></div>
+    <nav>${MENU.map(([k, n]) => it(k, n)).join('')}</nav>
+    <nav class="lat-pie">${it('ajustes', 'Ajustes')}${it('recargar', 'Recargar datos', 'data-click="recargar"', 'button')}${it('salir', 'Salir', 'data-click="salir"', 'button')}</nav>
+  </aside>
+  <div class="velo" data-click="cerrarMenu"></div>
+  <header class="top-cel"><button class="abrir" data-click="abrirMenu" aria-label="Menú"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <a href="#inicio" class="marca">Mimo <b>·</b> Gestión</a><span class="estado"></span></header>
+  <div class="contenido"><div class="barra-estado"><span class="estado"></span></div><main>${cuerpo}</main></div>`;
 }
 
 const V = {};
 V.inicio = d => {
   const validos = d.pedidos.filter(p => !['cancelado', 'presupuesto'].includes(p.estado));
-  const t = validos.reduce((a, p) => { const x = totales(d, p.id); a.v += x.venta; a.c += x.costo; a.u += x.u; a.cob += +p.cobrado || 0; return a; }, { v: 0, c: 0, u: 0, cob: 0 });
+  const t = validos.reduce((a, p) => { const x = totales(d, p.id); a.v += x.venta; a.c += x.costo; a.u += x.u; a.cob += cobrado(d, p.id); return a; }, { v: 0, c: 0, u: 0, cob: 0 });
   const inv = d.compras.reduce((s, c) => s + c.total + (c.envio || 0), 0), eq = d.compras.filter(c => c.tipo === 'equipo').reduce((s, c) => s + c.total + (c.envio || 0), 0);
   const gan = t.v - t.c, falt = faltanPrecios(d);
   const abiertos = d.pedidos.filter(p => !['entregado', 'cancelado'].includes(p.estado)).sort((a, b) => (a.fecha_entrega || '9999').localeCompare(b.fecha_entrega || '9999'));
@@ -283,10 +299,10 @@ V.pedidos = (d, arg) => {
     <label>Nombre (si es nuevo)<input name="cliente_nuevo"></label><label>Teléfono / Instagram<input name="telefono"></label>
     <label class="ancho">Producto<select name="producto_id" required>${opciones(prods, '', '— Elegí —')}</select></label>
     <label>Cantidad<input name="cantidad" inputmode="numeric" value="1"></label><label>Precio c/u (vacío = escala)<input name="precio" inputmode="decimal"></label>
-    <label>Fecha<input type="date" name="fecha" value="${hoy()}"></label><label>Entrega<input type="date" name="fecha_entrega"></label>
+    <label>Fecha<input type="date" name="fecha" value="${hoy()}" data-fecha-pedido></label><label>Entrega (7 días)<input type="date" name="fecha_entrega" value="${masDias(hoy(), 7)}"></label>
     <label>Seña cobrada $<input name="cobrado" inputmode="decimal"></label><label>Detalle<input name="detalle" placeholder="tapa, horizontal…"></label>
     <label class="ancho">Notas<textarea name="notas" rows="2"></textarea></label><p class="ancho resumen" data-resumen></p><button class="btn ancho">Crear pedido</button></form></details>
-  <div class="caja"><div class="lista">${lista.map(p => { const x = totales(d, p.id); return `<a class="fila" href="#pedido-${p.id}"><div><b>#${p.id} · ${h(por(d, 'clientes', p.cliente_id)?.nombre)}</b><small>${num(x.u)} u · entrega ${fecha(p.fecha_entrega)} · cobrado ${plata(p.cobrado)}</small></div><div class="der"><b>${plata(x.venta)}</b><span class="etq ${p.estado}">${ESTADOS[p.estado]}</span></div></a>`; }).join('') || '<p class="vacio">No hay pedidos acá.</p>'}</div></div>`;
+  <div class="caja"><div class="lista">${lista.map(p => { const x = totales(d, p.id); return `<a class="fila" href="#pedido-${p.id}"><div><b>#${p.id} · ${h(por(d, 'clientes', p.cliente_id)?.nombre)}</b><small>${num(x.u)} u · entrega ${fecha(p.fecha_entrega)} · cobrado ${plata(cobrado(d, p.id))} de ${plata(x.venta)}</small></div><div class="der"><b>${plata(x.venta)}</b><span class="etq ${p.estado}">${ESTADOS[p.estado]}</span></div></a>`; }).join('') || '<p class="vacio">No hay pedidos acá.</p>'}</div></div>`;
 };
 
 V.pedido = (d, id) => {
@@ -295,20 +311,30 @@ V.pedido = (d, id) => {
   return `<p><a href="#pedidos">← Pedidos</a></p><h1>#${p.id} · ${h(por(d, 'clientes', p.cliente_id)?.nombre)} <span class="etq ${p.estado}">${ESTADOS[p.estado]}</span></h1>
   <div class="kpis"><div class="kpi"><small>Total</small><b>${plata(x.venta)}</b><span>${num(x.u)} unidades</span></div>
     <div class="kpi destacado"><small>Ganancia</small><b>${plata(x.venta - x.costo)}</b><span>${falt ? 'faltan precios · ' : pct(ganancia(x.venta, x.costo)) + ' · '}costo ${plata(x.costo)}</span></div>
-    <div class="kpi"><small>Cobrado</small><b>${plata(p.cobrado)}</b><span>falta ${plata(x.venta - p.cobrado)}</span></div>
+    <div class="kpi"><small>Cobrado</small><b>${plata(cobrado(d, p.id))}</b><span>${x.venta - cobrado(d, p.id) > 0 ? 'falta ' + plata(x.venta - cobrado(d, p.id)) : 'pagado completo'}</span></div>
     <div class="kpi"><small>Entrega</small><b>${fecha(p.fecha_entrega)}</b><span>pedido ${fecha(p.fecha)}</span></div></div>
   <div class="caja"><h2>Estado</h2><div class="botonera">${Object.entries(ESTADOS).map(([k, n]) => `<button class="chip ${k === p.estado ? 'activo' : ''}" data-click="estado" data-id="${p.id}" data-estado="${k}">${n}</button>`).join('')}</div>
     <small>Al pasar a En producción se descuentan del stock los insumos de la receta (una sola vez). Si volvés a Confirmado o Cancelado, se devuelven.</small></div>
-  <div class="caja"><h2>Qué lleva</h2><div class="lista">${items(d, p.id).map(it => `<div class="fila"><div><b>${num(it.cantidad)} × ${h(por(d, 'productos', it.producto_id)?.nombre)}</b><small>${plata(it.precio_unitario)} c/u · costo ${plata(it.costo_unitario)} c/u${it.detalle ? ' · ' + h(it.detalle) : ''}</small></div><div class="der"><b>${plata(it.cantidad * it.precio_unitario)}</b><button class="x" data-click="quitarItem" data-id="${it.id}">✕</button></div></div>`).join('')}</div>
+  <div class="caja"><h2>Qué lleva</h2><div class="scroll"><table><thead><tr><th>Producto</th><th class="n">Cant.</th><th class="n">Precio c/u</th><th class="n">Subtotal</th><th></th></tr></thead><tbody>
+    ${items(d, p.id).map(it => `<tr><td><b>${h(por(d, 'productos', it.producto_id)?.nombre)}</b><small>costo ${plata(it.costo_unitario)} c/u${it.detalle ? ' · ' + h(it.detalle) : ''}</small></td>
+      <td class="n"><input class="mini" style="width:56px!important" inputmode="numeric" value="${num(it.cantidad)}" data-cambio="itemCant" data-id="${it.id}"></td>
+      <td class="n"><input class="mini" style="width:92px!important" inputmode="decimal" value="${num(it.precio_unitario)}" data-cambio="itemPrecio" data-id="${it.id}"></td>
+      <td class="n"><b>${plata(it.cantidad * it.precio_unitario)}</b></td><td><button class="x" data-click="quitarItem" data-id="${it.id}">✕</button></td></tr>`).join('')}
+    <tr class="total"><td>Total</td><td class="n">${num(x.u)}</td><td></td><td class="n">${plata(x.venta)}</td><td></td></tr></tbody></table></div>
+    <small>Tocá la cantidad o el precio para cambiarlos.</small>
     <form class="grid" style="margin-top:10px" ${tok('item', `data-id="${p.id}"`)} data-precio><label class="ancho">Agregar producto<select name="producto_id" required>${opciones(d.productos.filter(q => q.activo), '', '— Elegí —')}</select></label>
       <label>Cantidad<input name="cantidad" inputmode="numeric" value="1"></label><label>Precio c/u (vacío = escala)<input name="precio" inputmode="decimal"></label>
       <label class="ancho">Detalle<input name="detalle"></label><button class="btn sec ancho">Agregar</button></form></div>
   <div class="caja"><h2>Insumos que necesita ${p.stock_descontado ? '<small class="bien">ya descontados</small>' : ''}</h2><div class="scroll"><table><thead><tr><th>Insumo</th><th class="n">Necesita</th><th class="n">En stock</th></tr></thead><tbody>
     ${necesita(d, p.id).map(n => { const f = !sinControl(n.i) && !p.stock_descontado && n.n > n.i.stock; return `<tr><td>${h(n.i.nombre)}</td><td class="n">${num(n.n)} ${h(n.i.unidad)}</td><td class="n ${f ? 'mal' : ''}">${sinControl(n.i) ? '—' : num(n.i.stock)}${f ? ` · faltan ${num(n.n - n.i.stock)}` : ''}</td></tr>`; }).join('')}</tbody></table></div></div>
-  <div class="caja"><h2>Cobros y datos</h2>
-    <form class="grid" ${tok('cobro', `data-id="${p.id}"`)}><label>Registrar cobro $<input name="monto" inputmode="decimal" required></label><button class="btn sec" style="align-self:end">Sumar cobro</button></form>
-    <form class="grid" style="margin-top:10px" ${tok('datosPedido', `data-id="${p.id}"`)}><label>Entrega<input type="date" name="fecha_entrega" value="${h(p.fecha_entrega || '')}"></label>
-      <label>Cobrado total $<input name="cobrado" inputmode="decimal" value="${num(p.cobrado)}"></label><label class="ancho">Notas<textarea name="notas" rows="3">${h(p.notas)}</textarea></label><button class="btn sec ancho">Guardar datos</button></form>
+  <div class="caja"><h2>Pagos <small style="margin-left:auto">saldo ${plata(x.venta - cobrado(d, p.id))}</small></h2>
+    <div class="barra" style="margin-bottom:8px"><i style="width:${x.venta > 0 ? Math.min(100, cobrado(d, p.id) / x.venta * 100) : 0}%"></i></div>
+    <div class="lista">${pagos(d, p.id).map((g, n) => `<div class="fila"><div>Pago ${n + 1}${g.nota ? ' · ' + h(g.nota) : ''}<small>${fecha(g.fecha)}</small></div><div class="der"><b>${plata(g.monto)}</b><button class="x" data-click="borrarPago" data-id="${g.id}" title="Borrar pago">✕</button></div></div>`).join('') || '<p class="vacio">Todavía no hay pagos.</p>'}</div>
+    <form class="grid" style="margin-top:10px" ${tok('pago', `data-id="${p.id}"`)}><label>Monto $<input name="monto" inputmode="decimal" required></label><label>Fecha<input type="date" name="fecha" value="${hoy()}"></label>
+      <label class="ancho">Nota<input name="nota" placeholder="Ej.: seña, cuota 2 de 3, transferencia"></label><button class="btn sec ancho">Registrar pago</button></form></div>
+  <div class="caja"><h2>Datos del pedido</h2>
+    <form class="grid" ${tok('datosPedido', `data-id="${p.id}"`)}><label>Fecha del pedido<input type="date" name="fecha" value="${h(p.fecha || '')}"></label><label>Entrega<input type="date" name="fecha_entrega" value="${h(p.fecha_entrega || '')}"></label>
+      <label class="ancho">Notas (acuerdos de pago, detalles)<textarea name="notas" rows="3">${h(p.notas)}</textarea></label><button class="btn sec ancho">Guardar datos</button></form>
     <button class="link mal" data-click="borrarPedido" data-id="${p.id}">Borrar pedido</button></div>`;
 };
 
@@ -364,7 +390,8 @@ function render() {
   app.innerHTML = marco(location.hash.slice(1) || 'inicio', V[v](D, v === 'compras' ? abrir : arg));
   enlazarAyudas();
 }
-addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { document.body.classList.remove('menu-abierto'); render(); scrollTo(0, 0); });
+try { if (localStorage.getItem('mimo_plegado')) document.body.classList.add('plegado'); } catch {}
 
 // ---------- acciones ----------
 const val = (f, k) => (f.elements[k]?.value ?? '').trim();
@@ -391,11 +418,13 @@ const A = {
   pedido: f => { let id; return guardar('Nuevo pedido', d => {
     let cli = +val(f, 'cliente_id');
     if (!cli) { cli = sigId(d, 'clientes'); d.clientes.push({ id: cli, nombre: val(f, 'cliente_nuevo') || 'Sin nombre', telefono: val(f, 'telefono'), notas: '' }); }
-    id = sigId(d, 'pedidos'); d.pedidos.push({ id, cliente_id: cli, fecha: val(f, 'fecha') || hoy(), fecha_entrega: val(f, 'fecha_entrega') || null, estado: 'confirmado', cobrado: dec(val(f, 'cobrado')), stock_descontado: 0, notas: val(f, 'notas') });
+    id = sigId(d, 'pedidos'); const fp = val(f, 'fecha') || hoy();
+    d.pedidos.push({ id, cliente_id: cli, fecha: fp, fecha_entrega: val(f, 'fecha_entrega') || masDias(fp, 7), estado: 'confirmado', stock_descontado: 0, notas: val(f, 'notas') });
+    if (dec(val(f, 'cobrado'))) { d.pagos = d.pagos || []; d.pagos.push({ id: sigId(d, 'pagos'), pedido_id: id, fecha: fp, monto: dec(val(f, 'cobrado')), nota: 'Seña' }); }
     agregarItem(d, id, f); }).then(() => { toast('Pedido creado'); location.hash = 'pedido-' + id; }); },
   item: f => guardar('Pedido: agregar producto', d => { agregarItem(d, +f.dataset.id, f); reDescontar(d, +f.dataset.id); }),
-  cobro: f => guardar('Cobro', d => { const p = por(d, 'pedidos', f.dataset.id); p.cobrado = (+p.cobrado || 0) + dec(val(f, 'monto')); }).then(() => toast('Cobro registrado')),
-  datosPedido: f => guardar('Datos de pedido', d => Object.assign(por(d, 'pedidos', f.dataset.id), { fecha_entrega: val(f, 'fecha_entrega') || null, cobrado: dec(val(f, 'cobrado')), notas: val(f, 'notas') })).then(() => toast('Guardado')),
+  pago: f => guardar('Pago pedido #' + f.dataset.id, d => { d.pagos = d.pagos || []; d.pagos.push({ id: sigId(d, 'pagos'), pedido_id: +f.dataset.id, fecha: val(f, 'fecha') || hoy(), monto: dec(val(f, 'monto')), nota: val(f, 'nota') }); }).then(() => toast('Pago registrado')),
+  datosPedido: f => guardar('Datos de pedido', d => Object.assign(por(d, 'pedidos', f.dataset.id), { fecha: val(f, 'fecha') || hoy(), fecha_entrega: val(f, 'fecha_entrega') || null, notas: val(f, 'notas') })).then(() => toast('Guardado')),
   insumo: f => guardar('Insumo: ' + val(f, 'nombre'), d => {
     const datos = { nombre: val(f, 'nombre'), categoria: val(f, 'categoria') || 'Otros', unidad: val(f, 'unidad') || 'unidad', costo_unitario: dec(val(f, 'costo_unitario')), costo_estimado: f.elements.costo_estimado.checked ? 1 : 0, stock_minimo: dec(val(f, 'stock_minimo')), proveedor_id: +val(f, 'proveedor_id') || null, notas: val(f, 'notas'), activo: f.elements.activo.checked ? 1 : 0, controla_stock: f.elements.controla_stock.checked ? 1 : 0 };
     if (f.dataset.id) Object.assign(por(d, 'insumos', f.dataset.id), datos);
@@ -414,9 +443,13 @@ const C = {
   quitarReceta: b => guardar('Receta: quitar insumo', d => { d.recetas = d.recetas.filter(r => r.id != b.dataset.id); refrescarCostos(d); }),
   estado: b => guardar('Pedido #' + b.dataset.id + ': ' + ESTADOS[b.dataset.estado], d => { const p = por(d, 'pedidos', b.dataset.id); p.estado = b.dataset.estado;
     if (CONSUMEN.includes(p.estado)) descontar(d, p.id); else devolver(d, p.id); }).then(() => toast(CONSUMEN.includes(b.dataset.estado) ? 'Insumos descontados del stock' : 'Estado actualizado')),
+  borrarPago: b => confirmar('¿Borrar este pago?') && guardar('Borrar pago', d => { d.pagos = d.pagos.filter(x => x.id != b.dataset.id); }),
   quitarItem: b => guardar('Pedido: quitar producto', d => { const it = por(d, 'items', b.dataset.id); d.items = d.items.filter(i => i.id != it.id); reDescontar(d, it.pedido_id); }),
-  borrarPedido: b => confirmar('¿Borrar el pedido completo?') && guardar('Borrar pedido', d => { devolver(d, b.dataset.id); d.items = d.items.filter(i => i.pedido_id != b.dataset.id); d.pedidos = d.pedidos.filter(p => p.id != b.dataset.id); }).then(() => location.hash = 'pedidos'),
+  borrarPedido: b => confirmar('¿Borrar el pedido completo?') && guardar('Borrar pedido', d => { devolver(d, b.dataset.id); d.pagos = (d.pagos || []).filter(x => x.pedido_id != b.dataset.id); d.items = d.items.filter(i => i.pedido_id != b.dataset.id); d.pedidos = d.pedidos.filter(p => p.id != b.dataset.id); }).then(() => location.hash = 'pedidos'),
   respaldo: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(D, null, 1)], { type: 'application/json' })); a.download = `mimo-respaldo-${hoy()}.json`; a.click(); },
+  plegar: () => { const v = !document.body.classList.contains('plegado'); document.body.classList.toggle('plegado', v); try { localStorage.setItem('mimo_plegado', v ? '1' : ''); } catch {} },
+  abrirMenu: () => document.body.classList.add('menu-abierto'),
+  cerrarMenu: () => document.body.classList.remove('menu-abierto'),
   recargar: async () => { D = await leerDatos(); render(); toast('Datos actualizados'); },
   salir: () => { sessionStorage.removeItem('mimo_t'); localStorage.removeItem('mimo_recordar'); TOKEN = null; D = null; pantallaEntrar(); },
 };
@@ -424,7 +457,10 @@ const confirmar = t => window.confirm(t);
 document.addEventListener('submit', e => { const f = e.target, a = f.dataset.accion; if (!A[a]) return; e.preventDefault();
   const b = f.querySelector('button:not([type=button])'); if (b) b.disabled = true; Promise.resolve(A[a](f)).finally(() => { if (b) b.disabled = false; }); });
 document.addEventListener('click', e => { const b = e.target.closest('[data-click]'); if (b && C[b.dataset.click]) { e.preventDefault(); C[b.dataset.click](b); } });
-document.addEventListener('change', e => { const i = e.target; if (i.dataset.cambio === 'receta') guardar('Receta: cantidad', d => { por(d, 'recetas', i.dataset.id).cantidad = dec(i.value); refrescarCostos(d); }); });
+document.addEventListener('change', e => { const i = e.target;
+  if (i.dataset.cambio === 'itemCant' || i.dataset.cambio === 'itemPrecio') return guardar('Pedido: editar línea', d => { const it = por(d, 'items', i.dataset.id);
+    if (i.dataset.cambio === 'itemCant') { it.cantidad = Math.max(1, parseInt(i.value) || 1); reDescontar(d, it.pedido_id); } else it.precio_unitario = dec(i.value); });
+  if (i.dataset.cambio === 'receta') guardar('Receta: cantidad', d => { por(d, 'recetas', i.dataset.id).cantidad = dec(i.value); refrescarCostos(d); }); });
 
 function enlazarAyudas() {
   document.querySelectorAll('form[data-calc]').forEach(f => { const res = $('[data-resumen]', f), nuevo = $('[data-nuevo]', f);
@@ -433,6 +469,7 @@ function enlazarAyudas() {
       const n = dec(f.elements.paquetes.value) * dec(f.elements.unidades_por_paquete.value), t = dec(f.elements.total.value) + dec(f.elements.envio.value);
       res.textContent = n && t && (i || f.elements.insumo_nuevo.value) ? `Entran ${num(n)} ${u} · ${plata(t / n)} cada una` : t ? `Total ${plata(t)}` : ''; };
     f.addEventListener('input', act); act(); });
+  document.querySelectorAll('[data-fecha-pedido]').forEach(i => i.addEventListener('change', () => { if (i.value) i.form.elements.fecha_entrega.value = masDias(i.value, 7); }));
   document.querySelectorAll('form[data-precio]').forEach(f => { const res = $('[data-resumen]', f);
     const act = () => { const p = por(D, 'productos', f.elements.producto_id.value); if (!p) { if (res) res.textContent = ''; return; }
       const n = parseInt(f.elements.cantidad.value) || 1, auto = precioEscala(p, n); f.elements.precio.placeholder = plata(auto) + ' (escala)';
@@ -446,7 +483,7 @@ async function cargarVerificador() { const r = await fetch('verificador.json', {
 
 async function pantallaEntrar(msg = '') {
   const acceso = await cargarAcceso();
-  app.innerHTML = `<div class="entrar"><span class="marca">mimo <b>·</b> gestión</span><p class="chico">${acceso ? 'Panel privado' : 'Configuración inicial (una sola vez)'}</p>
+  app.innerHTML = `<div class="entrar"><span class="marca">Mimo <b>·</b> Gestión</span><p class="chico">${acceso ? 'Panel privado' : 'Configuración inicial (una sola vez)'}</p>
   <form id="f-entrar" class="caja">
     <label>Contraseña<input type="password" name="clave" required autocomplete="current-password" autofocus></label>
     ${acceso ? '' : `<label>Token de GitHub<input type="password" name="token" required autocomplete="off" placeholder="github_pat_…"></label>
