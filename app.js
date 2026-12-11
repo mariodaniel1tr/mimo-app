@@ -155,14 +155,14 @@ function marco(actual, cuerpo) {
   const base = ruta()[0];
   const it = (k, n, attr = `href="#${k}"`, tag = 'a') => `<${tag} ${attr} class="${k === base ? 'activo' : ''}" title="${n}"><svg viewBox="0 0 24 24">${ICON[k]}</svg><span>${n}</span></${tag}>`;
   return `<aside class="lateral">
-    <div class="lat-cab"><a href="#inicio" class="marca"><span class="m-larga">Mimo <b>·</b> Gestión</span><span class="m-corta">M</span></a>
+    <div class="lat-cab"><a href="#inicio" class="marca"><span class="m-larga"><img src="logo.svg" alt="mimo" class="logo"><span class="g">· Gestión</span></span><img src="logo-m.svg" alt="mimo" class="m-corta"></a>
       <button class="plegar" data-click="plegar" aria-label="Achicar o expandir menú"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button></div>
     <nav>${MENU.map(([k, n]) => it(k, n)).join('')}</nav>
     <nav class="lat-pie">${it('ajustes', 'Ajustes')}${it('recargar', 'Recargar datos', 'data-click="recargar"', 'button')}${it('salir', 'Salir', 'data-click="salir"', 'button')}</nav>
   </aside>
   <div class="velo" data-click="cerrarMenu"></div>
   <header class="top-cel"><button class="abrir" data-click="abrirMenu" aria-label="Menú"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-    <a href="#inicio" class="marca">Mimo <b>·</b> Gestión</a><span class="estado"></span></header>
+    <a href="#inicio" class="marca"><img src="logo.svg" alt="mimo" class="logo"><span class="g">· Gestión</span></a><span class="estado"></span></header>
   <div class="contenido"><div class="barra-estado"><span class="estado"></span></div><main>${cuerpo}</main></div>`;
 }
 
@@ -483,7 +483,7 @@ async function cargarVerificador() { const r = await fetch('verificador.json', {
 
 async function pantallaEntrar(msg = '') {
   const acceso = await cargarAcceso();
-  app.innerHTML = `<div class="entrar"><span class="marca">Mimo <b>·</b> Gestión</span><p class="chico">${acceso ? 'Panel privado' : 'Configuración inicial (una sola vez)'}</p>
+  app.innerHTML = `<div class="entrar"><span class="marca"><img src="logo.svg" alt="mimo" class="logo"><span class="g">· Gestión</span></span><p class="chico">${acceso ? 'Panel privado' : 'Configuración inicial (una sola vez)'}</p>
   <form id="f-entrar" class="caja">
     <label>Contraseña<input type="password" name="clave" required autocomplete="current-password" autofocus></label>
     ${acceso ? '' : `<label>Token de GitHub<input type="password" name="token" required autocomplete="off" placeholder="github_pat_…"></label>

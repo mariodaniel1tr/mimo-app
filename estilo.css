@@ -23,7 +23,11 @@ main { max-width: 1040px; margin: 0 auto; padding: 14px 14px 30px; }
 .lat-cab { display: flex; align-items: center; gap: 6px; padding: 4px 4px 14px; }
 .marca { font-weight: 700; letter-spacing: -.02em; color: var(--tinta); font-size: 1.05rem; white-space: nowrap; }
 .marca b { color: var(--acento); }
-.m-corta { display: none; color: var(--acento); font-size: 1.2rem; }
+.marca { display: inline-flex; align-items: baseline; gap: 6px; }
+.m-larga { display: inline-flex; align-items: baseline; gap: 6px; }
+.logo { height: 22px; width: auto; display: block; transform: translateY(3px); }
+.marca .g { font-weight: 600; color: var(--tinta); font-size: 1.05rem; }
+.m-corta { display: none; height: 26px; width: 26px; }
 .plegar, .abrir { margin-left: auto; background: none; border: 1px solid var(--borde); border-radius: 8px; width: 34px; height: 34px; display: grid; place-items: center; cursor: pointer; color: var(--suave); flex: none; }
 .plegar svg, .abrir svg, .lateral nav svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .lateral nav { display: flex; flex-direction: column; gap: 2px; }
@@ -40,7 +44,7 @@ main { max-width: 1040px; margin: 0 auto; padding: 14px 14px 30px; }
 body.plegado .lateral { width: var(--lat-plegado); }
 body.plegado .contenido { margin-left: var(--lat-plegado); }
 body.plegado .lateral nav span, body.plegado .m-larga { display: none; }
-body.plegado .m-corta { display: inline; }
+body.plegado .m-corta { display: block; margin: 0 auto; }
 body.plegado .lat-cab { flex-direction: column; }
 body.plegado .plegar { margin: 6px 0 0; transform: rotate(180deg); }
 body.plegado .lateral nav a, body.plegado .lateral nav button { justify-content: center; padding: 10px 0; }
@@ -138,7 +142,9 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--acento); }
 
 /* Entrar */
 .entrar { max-width: 360px; margin: 14vh auto 0; padding: 0 16px; }
-.entrar .marca { font-size: 1.6rem; display: block; text-align: center; margin-bottom: 4px; }
+.entrar .marca { display: flex; justify-content: center; margin-bottom: 4px; }
+.entrar .logo { height: 34px; }
+.entrar .marca .g { font-size: 1.5rem; }
 .entrar p { text-align: center; }
 .entrar form { display: flex; flex-direction: column; gap: 12px; }
 .error-txt { color: var(--mal); font-size: .88rem; }
