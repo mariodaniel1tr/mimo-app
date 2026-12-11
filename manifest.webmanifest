@@ -1,0 +1,2 @@
+{ "name": "Mimo · Gestión", "short_name": "Mimo", "start_url": "./#inicio", "display": "standalone", "background_color": "#f6f6f4", "theme_color": "#ffffff",
+  "icons": [ { "src": "icono-180.png", "sizes": "180x180", "type": "image/png" }, { "src": "icono-512.png", "sizes": "512x512", "type": "image/png" } ] }
